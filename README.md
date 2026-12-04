@@ -25,7 +25,8 @@ every image is resized ×4 and every pixel coordinate in `meters.txt` /
 | `mkskin-round-red-1920x1280.py` | regenerate round-red |
 | `peppymeter-adv-silver-1920x1280.tar.gz` | the **adv-silver** meter, added to the v5 set — see [below](#adv-silver-and-adv-black-19201280) |
 | `peppymeter-adv-black-1920x1280.tar.gz` | the **adv-black** meter, added to the v5 set |
-| `mkskin-adv-silver-1920x1280.py`, `mkskin-adv-black-1920x1280.py` | regenerate them |
+| `peppymeter-adv-black-text-1920x1280.tar.gz`, `peppymeter-adv-black-text-alt-1920x1280.tar.gz` | adv-black with a song text readout — see [below](#adv-black-text-and-adv-black-text-alt-19201280) |
+| `mkskin-adv-silver-1920x1280.py`, `mkskin-adv-black-1920x1280.py` | regenerate them (`--text`, `--text-alt` for the text variants) |
 | `fonts/` | DSEG7 Classic (SIL OFL 1.1) used by the adv-* volume readout |
 | `tools/` | `preview.py` (needle placement exactly as PeppyMeter draws it), `simpeppy.py` (redraw simulation, shows fgr trails) |
 
@@ -162,4 +163,36 @@ plugin's `red-screen-bgr.png` as the moOde logo source):
 ```bash
 python3 mkskin-adv-silver-1920x1280.py /opt/peppymeter/1280x720-moode/red-screen-bgr.png out/1920x1280-moode fonts/DSEG7Classic-Regular.ttf
 python3 mkskin-adv-black-1920x1280.py  /opt/peppymeter/1280x720-moode/red-screen-bgr.png out/1920x1280-moode fonts/DSEG7Classic-Regular.ttf
+```
+
+## adv-black-text and adv-black-text-alt (1920×1280)
+
+![adv-black-text](adv-black-text-preview.jpg)
+
+![adv-black-text-alt](adv-black-text-alt-preview.jpg)
+
+adv-black with the song text (e.g. artist and title) under the meters, in Lato
+Bold (SIL OFL 1.1, shipped next to the images); no power button, a smaller knob:
+
+- **adv-black-text**: knob centred, the volume display on its right, a two-line
+  text display on its left.
+- **adv-black-text-alt**: no displays; the knob centred under the meters, the
+  volume on its right and the text centred across the bottom of the screen, on
+  the black faceplate.
+
+The text readout (`text.*` keys) needs `text.source = <file>` in
+`/etc/peppymeter/config.txt` and a player writing the text into it: moOde
+writes `/tmp/peppy_text` from the Peppy config « Metadata » template. Two lines
+(`{artist}{br}{title}`) need a PeppyMeter with
+[project-owner/PeppyMeter#27](https://github.com/project-owner/PeppyMeter/pull/27)
+(merged 2026-11-24); a line wider than the readout ends with an ellipsis.
+
+Install: `install.sh` extracts them after the v5 set and (re)writes their
+sections, then `meter = adv-black-text` or `adv-black-text-alt`.
+
+Regenerate:
+
+```bash
+python3 mkskin-adv-black-1920x1280.py --text     /opt/peppymeter/1280x720-moode/red-screen-bgr.png out/1920x1280-moode fonts/DSEG7Classic-Regular.ttf
+python3 mkskin-adv-black-1920x1280.py --text-alt /opt/peppymeter/1280x720-moode/red-screen-bgr.png out/1920x1280-moode fonts/DSEG7Classic-Regular.ttf
 ```

@@ -15,13 +15,18 @@ has fully opaque or fully transparent pixels away from the cut edges:
 PeppyMeter re-blits fgr over areas whose bgr it did not restore, so translucent
 fgr pixels pile up. Glows and reflections are baked into bgr.
 
-usage: mkskin-adv-black-1920x1280.py [--text] <v5 red-screen-bgr.png (moOde logo source)> <out-dir> [DSEG7 .ttf]
+usage: mkskin-adv-black-1920x1280.py [--text | --text-alt] <v5 red-screen-bgr.png (moOde logo source)> <out-dir> [DSEG7 .ttf]
 
 --text builds 'adv-black-text': no power button and a smaller knob, the volume
-display centred between the knob and the right screen edge and a wide text
+display centred between the knob and the right screen edge and a two-line text
 display from the left edge of the left window to the knob, where PeppyMeter
-draws the text readout (text.*, e.g. artist - title) in Lato (SIL OFL 1.1,
-fonts-lato), copied next to the images.
+draws the text readout (text.*, e.g. artist{br}title).
+
+--text-alt builds 'adv-black-text-alt': no displays, the knob centred under
+the meters, the volume to its right and the text readout centred across the
+bottom of the screen, all drawn on the black faceplate.
+
+Both draw the text in Lato Bold (SIL OFL 1.1, fonts-lato), copied next to the images.
 
 The readout uses DSEG7 Classic (SIL OFL 1.1, fonts-dseg), copied next to the images.
 """
@@ -29,12 +34,13 @@ import math, os, shutil, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageChops, ImageOps
 
-TEXT = "--text" in sys.argv[1:]
-ARGS = [a for a in sys.argv[1:] if a != "--text"]
+MODE = "alt" if "--text-alt" in sys.argv[1:] else "text" if "--text" in sys.argv[1:] else None
+TEXT = MODE is not None
+ARGS = [a for a in sys.argv[1:] if a not in ("--text", "--text-alt")]
 LOGO_SRC, OUT = ARGS[0], ARGS[1]
 DSEG = ARGS[2] if len(ARGS) > 2 else "/usr/share/fonts/truetype/dseg/DSEG7Classic-Regular.ttf"
-TEXT_FONT = "/usr/share/fonts/truetype/lato/Lato-Regular.ttf"
-NAME = "adv-black-text" if TEXT else "adv-black"
+TEXT_FONT = "/usr/share/fonts/truetype/lato/Lato-Bold.ttf"
+NAME = {None: "adv-black", "text": "adv-black-text", "alt": "adv-black-text-alt"}[MODE]
 W, H, S = 1920, 1280, 2                         # screen, supersampling
 WINS = ((60, 200, 920, 640), (1000, 200, 1860, 640))
 WIN_R = 6
@@ -48,14 +54,24 @@ NEEDLE_IN, NEEDLE_OUT, NEEDLE_W = 320, 685, 14  # needle image from just under t
 KNOB = (960, 960, 205)
 POWER = (185, 960, 52)
 DISP = (1405, 901, 1655, 1019)                  # volume display window: 3 digit cells + margin
-TDISP = None
-if TEXT:
+DISPS = (DISP,)                                 # displays drawn in the faceplate
+CLEAR = ()                                      # bare faceplate areas left clear in fgr for a readout
+VOL_AT = ((DISP[0] + DISP[2]) // 2, (DISP[1] + DISP[3]) // 2)
+if MODE == "text":
     KNOB = (960, 960, 170)
     _c = (KNOB[0] + KNOB[2] + 14 + W) // 2                              # between the knob ring and the right screen edge
     DISP = (_c - 125, 901, _c + 125, 1019)
-    TDISP = (WINS[0][0], 901, KNOB[0] - KNOB[2] - 14 - 30, 1019)        # left window edge to the knob
-DISPS = (DISP, TDISP) if TEXT else (DISP,)
-TEXT_SIZE = 40
+    TDISP = (WINS[0][0], 862, 760, 1058)                                # left window edge to the knob, two lines
+    DISPS = (DISP, TDISP)
+    VOL_AT = (_c, 960)
+    TEXT_AT, TEXT_SIZE, TEXT_W = ((TDISP[0] + TDISP[2]) // 2, (TDISP[1] + TDISP[3]) // 2), 50, TDISP[2] - TDISP[0] - 40
+elif MODE == "alt":
+    KNOB = (960, 875, 160)
+    VOL_AT = ((KNOB[0] + KNOB[2] + 14 + W) // 2, KNOB[1])
+    TEXT_AT, TEXT_SIZE, TEXT_W = (W // 2, 1170), 58, 1780
+    DISPS = ()
+    CLEAR = ((TEXT_AT[0] - TEXT_W // 2 - 20, TEXT_AT[1] - 85, TEXT_AT[0] + TEXT_W // 2 + 20, TEXT_AT[1] + 85),
+             (VOL_AT[0] - 150, VOL_AT[1] - 70, VOL_AT[0] + 150, VOL_AT[1] + 70))
 VOL_SIZE = 84
 BADGE = (820, 100, 280)                          # engraved moOde: left x, centre y, width
 
@@ -63,6 +79,7 @@ BLACK_TOP, BLACK_BOT = (16, 16, 18), (6, 6, 7)
 WIN_COL = (18, 19, 22)
 GLOW, CORE, TXT = (20, 100, 255), (130, 200, 255), (80, 170, 255)
 DISP_BG, DISP_DOT = (8, 11, 22), (16, 22, 40)
+READ_COL = (90, 150, 245) if TEXT else CORE      # readouts: a shade darker than the scale cores next to the text
 
 def font(size, bold=True):
     f = "/usr/share/fonts/truetype/lato/" + ("Lato-Bold.ttf" if bold else "Lato-Regular.ttf")
@@ -155,6 +172,15 @@ def cut_mask():
         d.rounded_rectangle(sc(*box), radius=WIN_R * S, fill=255)
     return m
 
+def clear_mask():
+    """fgr cut-outs: the windows and displays, plus the bare plate areas under a readout
+    (readouts are drawn under fgr)"""
+    m = cut_mask()
+    d = ImageDraw.Draw(m)
+    for box in CLEAR:
+        d.rectangle(sc(*box), fill=255)
+    return m
+
 # ---------------------------------------------------------------- windows
 def windows():
     g = Image.new("RGB", (W * S, H * S), WIN_COL)
@@ -211,17 +237,11 @@ def needle():
     out = Image.alpha_composite(n.filter(ImageFilter.GaussianBlur(3 * S)), n)
     return out.resize((NEEDLE_W, h), Image.LANCZOS)
 
-# ---------------------------------------------------------------- readout placement
-def readout_x():
-    """Centre x of the 3 right-aligned DSEG cells: the display is sized to them,
-    or they sit at the right end of a wider one."""
-    return (DISP[0] + DISP[2]) // 2
-
 # ---------------------------------------------------------------- build
 plate = faceplate()
 cut = cut_mask()
 bgr = plate.copy(); bgr.paste(windows(), (0, 0), cut)
-fgr = plate.convert("RGBA"); fgr.putalpha(ImageChops.invert(cut))
+fgr = plate.convert("RGBA"); fgr.putalpha(ImageChops.invert(clear_mask()))
 os.makedirs(OUT, exist_ok=True)
 shutil.copy(DSEG, os.path.join(OUT, os.path.basename(DSEG)))
 if TEXT:
@@ -248,20 +268,20 @@ right.origin.y = {PY}
 meter.x = 0
 meter.y = 0
 screen.bgr = {NAME}-bgr.png
-volume.text.center.x = {readout_x()}
-volume.text.center.y = {(DISP[1] + DISP[3]) // 2}
+volume.text.center.x = {VOL_AT[0]}
+volume.text.center.y = {VOL_AT[1]}
 volume.text.font.size = {VOL_SIZE}
-volume.text.color = {CORE[0]},{CORE[1]},{CORE[2]}
+volume.text.color = {READ_COL[0]},{READ_COL[1]},{READ_COL[2]}
 volume.text.font = {os.path.basename(DSEG)}
 volume.text.format = {{:!>3.0f}}
 volume.text.format.text = {{:!>3}}
 """)
     if TEXT:
-        f.write(f"""text.center.x = {(TDISP[0] + TDISP[2]) // 2}
-text.center.y = {(TDISP[1] + TDISP[3]) // 2}
+        f.write(f"""text.center.x = {TEXT_AT[0]}
+text.center.y = {TEXT_AT[1]}
 text.font.size = {TEXT_SIZE}
-text.color = {CORE[0]},{CORE[1]},{CORE[2]}
+text.color = {READ_COL[0]},{READ_COL[1]},{READ_COL[2]}
 text.font = {os.path.basename(TEXT_FONT)}
-text.max.width = {TDISP[2] - TDISP[0] - 30}
+text.max.width = {TEXT_W}
 """)
 print("done", OUT)
